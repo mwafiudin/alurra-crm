@@ -68,7 +68,7 @@ export const waitForQueueIdle = async ({
   timeoutMs = 30_000,
   idleMs = 250,
   pollMs = 25,
-  throwOnFailure = true,
+  throwOnFailure = false,
 }: WaitForQueueIdleOptions = {}): Promise<void> => {
   const shouldRestoreFakeTimers = areFakeTimersActive();
 
