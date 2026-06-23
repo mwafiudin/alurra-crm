@@ -18,6 +18,10 @@ type WaitForQueueIdleOptions = {
   throwOnFailure?: boolean;
 };
 
+// getRealSystemTime throws unless modern fake timers are installed, so it is a
+// reliable probe here: it returns true only while fake timers are active and
+// leaves real-timer tests untouched. (isMockFunction(setTimeout) does not work —
+// modern fake timers are backed by @sinonjs, not jest mock functions.)
 const areFakeTimersActive = (): boolean => {
   if (typeof jest === 'undefined') {
     return false;
