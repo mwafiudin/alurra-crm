@@ -1,7 +1,7 @@
 import { type JobType, type Queue } from 'bullmq';
-import { isDefined } from 'twenty-shared/utils';
 
 import { getMessageQueues } from './get-message-queues';
+import { withRealTimers } from './with-real-timers';
 
 const PENDING_JOB_STATUSES = [
   'wait',
@@ -15,25 +15,6 @@ type WaitForQueueIdleOptions = {
   timeoutMs?: number;
   idleMs?: number;
   pollMs?: number;
-  throwOnFailure?: boolean;
-};
-
-// getRealSystemTime throws unless modern fake timers are installed, so it is a
-// reliable probe here: it returns true only while fake timers are active and
-// leaves real-timer tests untouched. (isMockFunction(setTimeout) does not work —
-// modern fake timers are backed by @sinonjs, not jest mock functions.)
-const areFakeTimersActive = (): boolean => {
-  if (typeof jest === 'undefined') {
-    return false;
-  }
-
-  try {
-    jest.getRealSystemTime();
-
-    return true;
-  } catch {
-    return false;
-  }
 };
 
 const getPendingCountByQueue = async (
@@ -54,36 +35,20 @@ const getPendingCountByQueue = async (
   return Object.fromEntries(entries);
 };
 
-const collectFailedJobReasons = async (
-  queues: Queue[],
-  failedAfter: number,
-): Promise<string[]> => {
-  const failedJobsByQueue = await Promise.all(
-    queues.map((queue) => queue.getFailed()),
-  );
-
-  return failedJobsByQueue
-    .flat()
-    .filter((job) => isDefined(job.finishedOn) && job.finishedOn >= failedAfter)
-    .map((job) => `${job.queueName}/${job.name}: ${job.failedReason}`);
-};
-
+// Best-effort teardown drain: lets a suite's async jobs finish before the next
+// suite runs so their side effects (often schema migrations) don't overlap on
+// the shared workspace schema. This is the only place that infers progress from
+// queue counts — assertion paths wait on their actual postcondition instead (see
+// waitForWorkflowRun and enqueueAndWaitForJob). The idle settle window debounces
+// the gap between a job finishing and its continuation being enqueued.
 export const waitForQueueIdle = async ({
   timeoutMs = 30_000,
   idleMs = 250,
   pollMs = 25,
-  throwOnFailure = false,
-}: WaitForQueueIdleOptions = {}): Promise<void> => {
-  const shouldRestoreFakeTimers = areFakeTimersActive();
-
-  if (shouldRestoreFakeTimers) {
-    jest.useRealTimers();
-  }
-
-  try {
+}: WaitForQueueIdleOptions = {}): Promise<void> =>
+  withRealTimers(async () => {
     const { queues, close } = getMessageQueues();
-    const startedAt = Date.now();
-    const deadline = startedAt + timeoutMs;
+    const deadline = Date.now() + timeoutMs;
     let idleSince: number | null = null;
 
     try {
@@ -102,41 +67,22 @@ export const waitForQueueIdle = async ({
           }
         } else {
           idleSince = null;
-        }
 
-        if (Date.now() >= deadline) {
-          const stuckQueues = Object.entries(pendingCountByQueue)
-            .filter(([, count]) => count > 0)
-            .map(([queueName, count]) => `${queueName}=${count}`)
-            .join(', ');
+          if (Date.now() >= deadline) {
+            const stuckQueues = Object.entries(pendingCountByQueue)
+              .filter(([, count]) => count > 0)
+              .map(([queueName, count]) => `${queueName}=${count}`)
+              .join(', ');
 
-          throw new Error(
-            `Queues did not become idle within ${timeoutMs}ms. Pending: ${stuckQueues}`,
-          );
+            throw new Error(
+              `Queues did not become idle within ${timeoutMs}ms. Pending: ${stuckQueues}`,
+            );
+          }
         }
 
         await new Promise((resolve) => setTimeout(resolve, pollMs));
       }
-
-      if (throwOnFailure) {
-        const failedJobReasons = await collectFailedJobReasons(
-          queues,
-          startedAt,
-        );
-
-        if (failedJobReasons.length > 0) {
-          throw new Error(`BullMQ jobs failed: ${failedJobReasons.join('; ')}`);
-        }
-      }
     } finally {
       await close();
     }
-  } finally {
-    // Jest exposes no API to read the caller's fake-timer config, so this
-    // restores defaults; tests relying on custom fake-timer options must reset
-    // them after awaiting an idle queue.
-    if (shouldRestoreFakeTimers) {
-      jest.useFakeTimers();
-    }
-  }
-};
+  });

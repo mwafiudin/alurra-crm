@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { WORKFLOW_RUN_GQL_FIELDS } from 'test/integration/constants/workflow-gql-fields.constants';
-import { waitForQueueIdle } from 'test/integration/utils/wait-for-queue-idle';
+import { withRealTimers } from 'test/integration/utils/with-real-timers';
 
 const client = request(`http://localhost:${APP_PORT}`);
 
@@ -118,10 +118,46 @@ export const destroyWorkflowRun = async (
     });
 };
 
+const TERMINAL_WORKFLOW_RUN_STATUSES = new Set<WorkflowRunStatusType>([
+  'COMPLETED',
+  'FAILED',
+  'STOPPED',
+]);
+
+// Polls the workflow run until it satisfies the postcondition the test asserts
+// on, rather than inferring progress from queue emptiness. The predicate is the
+// exact state being checked, so there is no false-idle window between chained
+// step jobs.
+export const waitForWorkflowRun = async (
+  workflowRunId: string,
+  predicate: (workflowRun: WorkflowRunResponse) => boolean,
+  { timeoutMs = 30_000, pollMs = 100 }: { timeoutMs?: number; pollMs?: number } = {},
+): Promise<WorkflowRunResponse> =>
+  withRealTimers(async () => {
+    const deadline = Date.now() + timeoutMs;
+
+    for (;;) {
+      const workflowRun = await getWorkflowRun(workflowRunId);
+
+      if (workflowRun && predicate(workflowRun)) {
+        return workflowRun;
+      }
+
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Workflow run ${workflowRunId} did not reach the expected state within ${timeoutMs}ms (last status: ${
+            workflowRun?.status ?? 'not found'
+          })`,
+        );
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
+  });
+
 export const waitForWorkflowCompletion = async (
   workflowRunId: string,
-): Promise<WorkflowRunResponse | null> => {
-  await waitForQueueIdle();
-
-  return getWorkflowRun(workflowRunId);
-};
+): Promise<WorkflowRunResponse> =>
+  waitForWorkflowRun(workflowRunId, (workflowRun) =>
+    TERMINAL_WORKFLOW_RUN_STATUSES.has(workflowRun.status),
+  );

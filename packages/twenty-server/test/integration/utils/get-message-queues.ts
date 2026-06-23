@@ -8,14 +8,20 @@ export type MessageQueueHandles = {
   close: () => Promise<void>;
 };
 
-export const getMessageQueues = (): MessageQueueHandles => {
+export const getQueueRedisUrl = (): string => {
   const redisUrl = process.env.REDIS_QUEUE_URL ?? process.env.REDIS_URL;
 
   if (!redisUrl) {
     throw new Error('REDIS_QUEUE_URL or REDIS_URL must be defined');
   }
 
-  const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+  return redisUrl;
+};
+
+export const getMessageQueues = (): MessageQueueHandles => {
+  const connection = new IORedis(getQueueRedisUrl(), {
+    maxRetriesPerRequest: null,
+  });
   const queues = Object.values(MessageQueue).map(
     (queueName) => new Queue(queueName, { connection }),
   );

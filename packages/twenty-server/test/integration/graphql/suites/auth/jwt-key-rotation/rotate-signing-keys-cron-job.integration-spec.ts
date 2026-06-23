@@ -6,25 +6,16 @@ import { findManyApplications } from 'test/integration/graphql/utils/find-many-a
 import { generateApiKeyToken } from 'test/integration/graphql/utils/generate-api-key-token.util';
 import { deleteConfigVariable } from 'test/integration/twenty-config/utils/delete-config-variable.util';
 import { updateConfigVariable } from 'test/integration/twenty-config/utils/update-config-variable.util';
-import { waitForQueueIdle } from 'test/integration/utils/wait-for-queue-idle';
+import { enqueueAndWaitForJob } from 'test/integration/utils/wait-for-job';
 
 import { RotateSigningKeysCronJob } from 'src/engine/core-modules/jwt/crons/jobs/rotate-signing-keys.cron.job';
 import { MessageQueue } from 'src/engine/core-modules/message-queue/message-queue.constants';
-import { type MessageQueueService } from 'src/engine/core-modules/message-queue/services/message-queue.service';
-import { getQueueToken } from 'src/engine/core-modules/message-queue/utils/get-queue-token.util';
 import { API_KEY_DATA_SEED_IDS } from 'src/engine/workspace-manager/dev-seeder/data/constants/api-key-data-seeds.constant';
 
 const SIGNING_KEY_ROTATION_DAYS_KEY = 'SIGNING_KEY_ROTATION_DAYS';
 
 describe('RotateSigningKeysCronJob (integration)', () => {
   const seededApiKeyId = API_KEY_DATA_SEED_IDS.ID_1;
-  let cronQueue: MessageQueueService;
-
-  beforeAll(() => {
-    cronQueue = global.app.get<MessageQueueService>(
-      getQueueToken(MessageQueue.cronQueue),
-    );
-  });
 
   afterAll(async () => {
     await deleteConfigVariable({
@@ -62,8 +53,10 @@ describe('RotateSigningKeysCronJob (integration)', () => {
       input: { key: SIGNING_KEY_ROTATION_DAYS_KEY, value: 0 },
     });
 
-    await cronQueue.add(RotateSigningKeysCronJob.name, {});
-    await waitForQueueIdle();
+    await enqueueAndWaitForJob({
+      queueName: MessageQueue.cronQueue,
+      jobName: RotateSigningKeysCronJob.name,
+    });
 
     const rotatedTokenResponse = await generateApiKeyToken({
       apiKeyId: seededApiKeyId,
