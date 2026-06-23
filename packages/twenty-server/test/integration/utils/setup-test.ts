@@ -8,6 +8,10 @@ import { createApp } from './create-app';
 import { obliterateAllQueues } from './obliterate-all-queues';
 
 export default async (_: unknown, projectConfig: JestConfigWithTsJest) => {
+  if (process.env.MESSAGE_QUEUE_TYPE === MessageQueueDriverType.BullMQ) {
+    await obliterateAllQueues();
+  }
+
   const app = await createApp({});
 
   if (!projectConfig.globals) {
@@ -20,8 +24,4 @@ export default async (_: unknown, projectConfig: JestConfigWithTsJest) => {
 
   global.app = app;
   global.testDataSource = rawDataSource;
-
-  if (process.env.MESSAGE_QUEUE_TYPE === MessageQueueDriverType.BullMQ) {
-    await obliterateAllQueues();
-  }
 };

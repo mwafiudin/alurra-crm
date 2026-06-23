@@ -35,6 +35,9 @@ const jestConfig: JestConfigWithTsJest = {
   modulePathIgnorePatterns: ['<rootDir>/dist'],
   globalSetup: '<rootDir>/test/integration/utils/setup-test.ts',
   globalTeardown: '<rootDir>/test/integration/utils/teardown-test.ts',
+  setupFilesAfterEnv: [
+    '<rootDir>/test/integration/utils/drain-queues-after-suite.ts',
+  ],
   testTimeout: 20000,
   maxWorkers: 1,
   // jsdom 29 pulls ESM-only transitive deps (parse5, entities, tough-cookie,
