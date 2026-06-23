@@ -4,6 +4,7 @@ import {
   getWorkflowRun,
   runWorkflowVersion,
 } from 'test/integration/graphql/suites/workflow/utils/workflow-run-test.util';
+import { waitForQueueIdle } from 'test/integration/utils/wait-for-queue-idle';
 import { v4 as uuidv4 } from 'uuid';
 
 const client = request(`http://localhost:${APP_PORT}`);
@@ -125,6 +126,8 @@ describe('Quick Lead Workflow (e2e)', () => {
 
       createdWorkflowRunId = workflowRunId;
 
+      await waitForQueueIdle();
+
       const workflowRun = await getWorkflowRun(workflowRunId);
 
       expect(workflowRun).toBeDefined();
@@ -238,6 +241,8 @@ describe('Quick Lead Workflow (e2e)', () => {
 
       expect(testWorkflowRunId).toBeDefined();
 
+      await waitForQueueIdle();
+
       let workflowRun = await getWorkflowRun(testWorkflowRunId as string);
 
       expect(workflowRun?.status).toBe('RUNNING');
@@ -275,6 +280,8 @@ describe('Quick Lead Workflow (e2e)', () => {
 
       expect(submitFormResponse.body.errors).toBeUndefined();
       expect(submitFormResponse.body.data.submitFormStep).toBe(true);
+
+      await waitForQueueIdle();
 
       workflowRun = await getWorkflowRun(testWorkflowRunId as string);
       expect(workflowRun?.status).toBe('COMPLETED');
