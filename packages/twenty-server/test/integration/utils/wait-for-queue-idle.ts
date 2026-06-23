@@ -76,53 +76,61 @@ export const waitForQueueIdle = async ({
     jest.useRealTimers();
   }
 
-  const { queues, close } = getMessageQueues();
-  const startedAt = Date.now();
-  const deadline = startedAt + timeoutMs;
-  let idleSince: number | null = null;
-
   try {
-    for (;;) {
-      const pendingCountByQueue = await getPendingCountByQueue(queues);
-      const totalPendingCount = Object.values(pendingCountByQueue).reduce(
-        (total, count) => total + count,
-        0,
-      );
+    const { queues, close } = getMessageQueues();
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    let idleSince: number | null = null;
 
-      if (totalPendingCount === 0) {
-        idleSince ??= Date.now();
-
-        if (Date.now() - idleSince >= idleMs) {
-          break;
-        }
-      } else {
-        idleSince = null;
-      }
-
-      if (Date.now() >= deadline) {
-        const stuckQueues = Object.entries(pendingCountByQueue)
-          .filter(([, count]) => count > 0)
-          .map(([queueName, count]) => `${queueName}=${count}`)
-          .join(', ');
-
-        throw new Error(
-          `Queues did not become idle within ${timeoutMs}ms. Pending: ${stuckQueues}`,
+    try {
+      for (;;) {
+        const pendingCountByQueue = await getPendingCountByQueue(queues);
+        const totalPendingCount = Object.values(pendingCountByQueue).reduce(
+          (total, count) => total + count,
+          0,
         );
+
+        if (totalPendingCount === 0) {
+          idleSince ??= Date.now();
+
+          if (Date.now() - idleSince >= idleMs) {
+            break;
+          }
+        } else {
+          idleSince = null;
+        }
+
+        if (Date.now() >= deadline) {
+          const stuckQueues = Object.entries(pendingCountByQueue)
+            .filter(([, count]) => count > 0)
+            .map(([queueName, count]) => `${queueName}=${count}`)
+            .join(', ');
+
+          throw new Error(
+            `Queues did not become idle within ${timeoutMs}ms. Pending: ${stuckQueues}`,
+          );
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, pollMs));
       }
 
-      await new Promise((resolve) => setTimeout(resolve, pollMs));
-    }
+      if (throwOnFailure) {
+        const failedJobReasons = await collectFailedJobReasons(
+          queues,
+          startedAt,
+        );
 
-    if (throwOnFailure) {
-      const failedJobReasons = await collectFailedJobReasons(queues, startedAt);
-
-      if (failedJobReasons.length > 0) {
-        throw new Error(`BullMQ jobs failed: ${failedJobReasons.join('; ')}`);
+        if (failedJobReasons.length > 0) {
+          throw new Error(`BullMQ jobs failed: ${failedJobReasons.join('; ')}`);
+        }
       }
+    } finally {
+      await close();
     }
   } finally {
-    await close();
-
+    // Jest exposes no API to read the caller's fake-timer config, so this
+    // restores defaults; tests relying on custom fake-timer options must reset
+    // them after awaiting an idle queue.
     if (shouldRestoreFakeTimers) {
       jest.useFakeTimers();
     }

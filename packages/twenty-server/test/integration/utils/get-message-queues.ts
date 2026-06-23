@@ -23,6 +23,7 @@ export const getMessageQueues = (): MessageQueueHandles => {
   return {
     queues,
     close: async () => {
+      await Promise.all(queues.map((queue) => queue.close()));
       await connection.quit();
     },
   };
